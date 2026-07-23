@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve",
+    "jsxImportSource": "solid-js",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "types": ["vite/client", "node"],
+    "baseUrl": ".",
+    "paths": {
+      // This worktree first, then a sibling main checkout — mirrors how
+      // repo.ts resolves the checkout under test at runtime.
+      "@canvasui/*": ["../../src/*", "../../../canvas-ui/src/*"],
+      // Component sources live outside this project, so Node resolution walks
+      // up past the lab and never reaches its node_modules.
+      "solid-js": ["./node_modules/solid-js"],
+      "solid-js/*": ["./node_modules/solid-js/*"],
+      "three": ["./node_modules/@types/three"],
+      "three/addons/*": ["./node_modules/@types/three/examples/jsm/*"]
+    }
+  },
+  "include": [
+    "src",
+    "tests",
+    "repo.ts",
+    "browser-probe.ts",
+    "vite.config.ts",
+    "playwright.config.ts"
+  ]
+}
