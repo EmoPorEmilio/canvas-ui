@@ -32,6 +32,21 @@ export default function Page() {
 }`,
   },
   {
+    id: "solid",
+    label: "Solid",
+    fileName: "App.tsx",
+    lang: "tsx",
+    source: `import { Liquid } from "@/components/canvasui/Liquid";
+
+export default function App() {
+  return (
+    <Liquid rainbow style={{ height: "480px" }}>
+      <YourContent />
+    </Liquid>
+  );
+}`,
+  },
+  {
     id: "vue",
     label: "Vue",
     fileName: "App.vue",
@@ -94,11 +109,11 @@ chrome://flags/#canvas-draw-element
 
 For production, Chrome offers an origin trial that enables the API for your domain. In browsers without support, components fall back automatically: your content renders as regular HTML and no errors are thrown.
 
-Beyond that, TypeScript is recommended, since every file ships as typed source. React components target React 19, Vue components target Vue 3.5, and Svelte components target Svelte 5. Any dependencies a component needs are installed by the CLI and listed on its docs page.
+Beyond that, TypeScript is recommended, since every file ships as typed source. React components target React 19, Solid components target Solid 1.9, Vue components target Vue 3.5, and Svelte components target Svelte 5. Any dependencies a component needs are installed by the CLI and listed on its docs page.
 
 ## Install with the CLI
 
-Every component has a registry entry per framework (react, vue, svelte, vanilla):
+Every component has a registry entry per framework (react, solid, vue, svelte, vanilla):
 
 \`\`\`sh
 npx shadcn@latest add https://canvasui.dev/r/liquid-react.json
@@ -169,9 +184,10 @@ export default async function InstallationPage() {
         </p>
         <p>
           Beyond that, TypeScript is recommended, since every file ships as
-          typed source. React components target React 19, Vue components target
-          Vue 3.5, and Svelte components target Svelte 5. Any dependencies a
-          component needs are installed by the CLI and listed on its docs page.
+          typed source. React components target React 19, Solid components
+          target Solid 1.9, Vue components target Vue 3.5, and Svelte components
+          target Svelte 5. Any dependencies a component needs are installed by
+          the CLI and listed on its docs page.
         </p>
 
         <h2>Install with the CLI</h2>
