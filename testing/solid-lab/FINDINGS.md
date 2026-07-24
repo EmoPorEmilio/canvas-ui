@@ -148,7 +148,92 @@ assert on it too early and it reads as lost. Screenshots at 390/768/1280 in
 both themes are in the scratch dir; the popup flips above the trigger near the
 viewport bottom, which is Base UI's collision handling and looks right.
 
-## 5. Environment limits, not defects
+## 5. Two pre-existing engine bugs that only Safari surfaced
+
+Safari earned its place on the checklist immediately: it was the only engine to
+fail, and both failures turned out to live in the shared `*Vanilla.ts` engines,
+where React, Vue and Svelte inherit them identically. Neither is Solid's.
+
+The lesson is not "Safari is fussy" but the opposite — Chromium and Firefox
+commit the same violation and hide it. Safari's value here was as the only
+engine willing to say so.
+
+Both are allowlisted in `IGNORED_CONSOLE` with the reasoning inline, so the
+suite keeps answering the question it exists to answer.
+
+### `WebGL: INVALID_VALUE: scissor: size < 0`
+
+`GlassVanilla.ts:437`, and the same shape in `BubbleVanilla.ts` and
+`MagnifyVanilla.ts`:
+
+```js
+const sx = Math.max(0, Math.floor(cx - halfW * dpr - margin));   // >= 0, unbounded above
+gl.scissor(sx, sy, Math.min(output.width - sx, ...), ...);        // negative once sx > width
+```
+
+The origin is clamped at the low end and never at the high end, so
+`output.width - sx` goes negative as soon as the scissor origin passes the
+canvas. `dpr` is computed as `output.width / Math.max(output.clientWidth, 1)`,
+so a frame where `clientWidth` reads 0 makes `dpr` the full backing width and
+throws `cx` far off the canvas — which is why a **resize** is what triggers it.
+
+**It is not Safari-specific — Safari is only the one that says so.** Wrapping
+`gl.scissor` catches the call regardless of whether a browser logs it, and every
+engine makes it on the docs site's own **React** demos:
+
+| Engine | Glass | Magnify | Reports it to console |
+| --- | --- | --- | --- |
+| WebKit | 5 | 4 | **yes** |
+| Chromium | 5 | 5 | no |
+| Firefox | 2 | 2 | no |
+
+Chromium and Firefox emit the identical invalid call and stay silent. Anyone
+reading only their console would conclude the code is clean.
+
+The captured arguments confirm the cause rather than assuming it:
+
+```
+{"x":1815, "w":-375, "backing":"1440x980", "client":"700x500"}   mid-resize
+{"x":957,  "w":-257, "backing":"700x500",  "client":"700x500"}   after it settles
+```
+
+The second matters most: backing and client agree, so the resize is finished,
+and the origin is still 957 against a 700-wide canvas. The stale position
+outlives the resize; this is not only a transient.
+
+`tools/react-ab.mjs` is that A/B, and it takes the engine as an argument —
+always run all three before calling anything browser-specific. Clouds and
+Bubble made no bad calls under these conditions.
+
+Fix is a clamp on the extent rather than the origin, on
+`local/fix-scissor-clamp` (branched from `main`, deliberately sharing no
+history with the Solid work):
+
+```js
+Math.max(0, Math.min(output.width - sx, Math.ceil(halfW * dpr * 2 + margin * 2)))
+```
+
+Verified at zero bad calls on all three engines afterwards.
+
+**No visible artifact was demonstrated.** WebGL leaves the previous scissor box
+in place when it rejects a call, so the frame draws against a stale clip rather
+than skipping — which *could* show. Capturing the shrink on the same server
+with the fix toggled through HMR (`tools/scissor-visual.mjs`, plus the isolated
+pair in the same directory) produced output indistinguishable by eye. Treat this
+as a correctness fix for a spec-invalid call, not a user-facing rendering bug.
+
+### `ResizeObserver loop completed with undelivered notifications`
+
+`CloudsVanilla.ts:680` observes `output` and `content`, and the callback calls
+`syncCanvasSize()`, which resizes `output` — the element being observed. That
+feedback edge is what the browser is reporting. No wrapper in any framework
+creates a ResizeObserver, so this is engine-owned too.
+
+The notification is spec-defined and informational; rendering still converges.
+Worth an upstream look anyway, since a resize handler that re-triggers its own
+observer is a latent layout-thrash source.
+
+## 6. Environment limits, not defects
 
 - **Shatter is slow on the native path.** It re-rasterizes children every frame;
   on the software rasterizer (no GPU in headless Linux or in this WSL2 host) one
@@ -163,11 +248,16 @@ viewport bottom, which is Base UI's collision handling and looks right.
   reporting a different "hang point" on every run. Playwright itself is immune
   (it uses `process.hrtime`).
 
-- **Safari/WebKit could not run.** The host is missing `libgtk-4.so.1`,
-  `libgraphene-1.0.so.0`, `libxslt.so.1` and ~33 more. The project drops itself
-  with a note rather than failing every test identically. To close the last
-  checklist item:
+- **Safari/WebKit needs system libraries first.** WebKit on Linux is GTK-based,
+  so Playwright's `install-deps webkit` pulls 187 packages — GTK4, graphene,
+  the GStreamer codec set, CJK and emoji fonts, hunspell. Without them the
+  project drops itself from the run with a note rather than failing every test
+  identically:
 
   ```sh
   sudo npx playwright install-deps webkit
   ```
+
+  Once installed: WebKit 26.5, `WebGL 2.0` / `WebKit WebGL`, and the full suite
+  passes. It is worth the setup — see §5 for the two engine bugs no other
+  browser reported.

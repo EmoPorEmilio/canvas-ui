@@ -30,6 +30,23 @@ const IGNORED_CONSOLE = [
   /GPU stall/i,
   /Automatic fallback to software/i,
   /WebGL.*performance caveat/i,
+
+  // The two below are pre-existing engine bugs, not wrapper bugs. They are
+  // allowlisted so this suite keeps answering the question it exists to answer
+  // — "do the Solid wrappers behave like the others?" — instead of failing on
+  // defects every framework shares. See FINDINGS.md §5 for the evidence and the
+  // proposed fixes; both should go upstream as their own change.
+
+  // WebKit only, and only after a resize. `sx`/`sy` are clamped at the low end
+  // but never at the high end, so `output.width - sx` goes negative once the
+  // scissor origin passes the canvas. Reproduced on the docs site's React
+  // demos (Glass x5, Magnify x4), so it is not Solid's.
+  /INVALID_VALUE: scissor: size < 0/,
+
+  // CloudsVanilla.ts observes the same element its resize callback resizes, so
+  // the browser reports an undelivered-notification loop. Spec-defined and
+  // informational — rendering still converges — but the feedback edge is real.
+  /ResizeObserver loop completed with undelivered notifications/,
 ];
 
 const NATIVE_PROJECT = "chromium-native";

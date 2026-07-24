@@ -3,3 +3,6 @@ dist/
 test-results/
 playwright-report/
 screenshots/
+
+# One-off visual comparison output, regenerated on demand.
+scissor-shots/

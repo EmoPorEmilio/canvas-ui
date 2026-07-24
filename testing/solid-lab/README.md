@@ -51,6 +51,14 @@ Run one with `npm test -- --project=chromium-native`, or all four browsers
 without the slow repo build via `npm run test:browsers` (it passes `--no-deps`,
 which is what skips the checklist).
 
+`test:browsers` already names every project, so `npm run test:browsers --
+--project=webkit` *appends* rather than replaces and you get the whole matrix.
+For a single browser without the repo build, go through Playwright directly:
+
+```sh
+npx playwright test --no-deps --project=webkit
+```
+
 ### Headless quirks worth knowing
 
 - Headless Linux has no GPU. Chromium needs `--enable-unsafe-swiftshader` and
@@ -60,13 +68,17 @@ which is what skips the checklist).
 - Bundled Chromium 149 is used for the native project, not system Chrome.
   Chrome 144 ships `drawElement` but not `requestPaint`, so it fails the
   `supportsHtmlInCanvas()` probe the components use.
-- WebKit and Firefox need system libraries Playwright does not bundle. A
-  browser that cannot launch is dropped from the run with a note rather than
-  failing every test identically:
+- WebKit and Firefox need system libraries Playwright does not bundle — 187
+  packages for WebKit, since it is GTK-based on Linux. A browser that cannot
+  launch is dropped from the run with a note rather than failing every test
+  identically:
 
   ```sh
   sudo npx playwright install-deps webkit
   ```
+
+  Install them. WebKit was the only engine to fail anything, and both failures
+  were real pre-existing engine bugs ([FINDINGS.md](./FINDINGS.md) §5).
 
 ## What each component is checked for
 
@@ -106,3 +118,23 @@ the docs dev server rather than this lab:
 ```sh
 node tools/keys-select.mjs http://127.0.0.1:4321
 ```
+
+`tools/react-ab.mjs` runs the docs site's **React** demos through the same
+pointer sweep and resize sequence the suite uses, and instruments `gl.scissor`
+so a bad call is caught whether or not the browser logs it. It is how a failure
+here gets attributed: if React reproduces it, the bug is in the shared engine,
+not the Solid wrapper. Takes the engine as an argument — run all three before
+concluding anything is browser-specific, because Chromium and Firefox make the
+same invalid call Safari reports and say nothing.
+
+```sh
+node tools/react-ab.mjs http://127.0.0.1:4321 webkit
+```
+
+`tools/scissor-visual.mjs` captures a burst of frames across the shrink that
+triggers it, to judge whether a bad call is actually visible. Point it at two
+servers, or at one server with the change toggled through HMR — comparing two
+different branches confounds it with whatever else differs between them.
+
+All three tools need a docs dev server, and must be run from this directory so
+`playwright` resolves.
