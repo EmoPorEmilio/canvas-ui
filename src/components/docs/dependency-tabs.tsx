@@ -33,7 +33,7 @@ export function DependencyTabs({
 
   return (
     <div className="overflow-hidden rounded-xl border border-border/60">
-      <div className="flex items-center border-b border-border/60 bg-muted/40 px-2 py-1.5">
+      <div className="flex items-center border-b border-border/60 bg-muted/40 px-2">
         <ChoiceSelect
           label="Package manager"
           options={MANAGERS}

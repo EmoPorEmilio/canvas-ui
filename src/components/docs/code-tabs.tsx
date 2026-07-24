@@ -29,7 +29,7 @@ export function CodeTabs({ variants }: { variants: CodeVariant[] }) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-border/60">
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 py-1.5 pr-1.5 pl-2">
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 pr-1.5 pl-2">
         <ChoiceSelect
           label="Framework"
           options={variants}

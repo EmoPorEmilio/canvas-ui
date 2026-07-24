@@ -20,7 +20,7 @@ export function FrameworkTabs({ variants }: { variants: FrameworkVariant[] }) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-border/60">
-      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-2 py-1.5">
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-2">
         <ChoiceSelect
           label="Framework"
           options={variants}

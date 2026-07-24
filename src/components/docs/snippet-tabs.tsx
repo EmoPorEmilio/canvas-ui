@@ -43,7 +43,7 @@ export function SnippetTabs({
   return (
     <div>
       <div className="not-typeset overflow-hidden rounded-xl border border-border/60">
-        <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 py-1.5 pr-1.5 pl-2">
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 pr-1.5 pl-2">
           <ChoiceSelect
             label="Client"
             options={tabs}
