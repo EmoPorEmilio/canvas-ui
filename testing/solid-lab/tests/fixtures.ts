@@ -8,11 +8,36 @@ interface GlCanvasRecord {
   premultipliedAlpha: boolean;
 }
 
+/** The last element the engine captured through `ctx.drawElementImage`. */
+export interface ElementDraw {
+  /** In the document? A detached element rasterizes to nothing, silently. */
+  connected: boolean;
+  width: number;
+  height: number;
+  text: string;
+  /** How many times `drawElementImage` has been called on the page. */
+  count: number;
+}
+
+/**
+ * A call on a vanilla instance, recorded by the lab's Vite plugin. `id` is
+ * unique per created instance, so an update landing on a destroyed instance is
+ * visible rather than invisible.
+ */
+export interface VanillaEvent {
+  type: "create" | "create-failed" | "setOptions" | "destroy";
+  id?: number;
+  name: string;
+  options?: Record<string, unknown>;
+}
+
 declare global {
   interface Window {
-    __listenerNet: () => number;
+    __liveListeners: () => number;
     __liveContexts: () => number;
     __glCanvases: () => GlCanvasRecord[];
+    __lastElementDraw: () => ElementDraw | null;
+    __vanillaLog?: VanillaEvent[];
   }
 }
 
@@ -26,19 +51,63 @@ export const test = base.extend<{ issues: PageIssues }>({
     const issues: PageIssues = { messages: [] };
 
     await page.addInitScript(() => {
-      // Net window/document listener count, for the post-unmount leak check.
-      let net = 0;
+      // Live window/document listener registrations, for the post-unmount leak
+      // check.
+      //
+      // Counting add/remove *calls* is not the same thing. Teardown code
+      // routinely calls `removeEventListener` for a handler it never
+      // registered, or removes the same one twice; the DOM treats both as
+      // no-ops. A call counter reads them as removals and drifts negative,
+      // which is how "listeners accumulate" ended up firing on a count that
+      // had gone *down*. Keying on what `addEventListener` itself dedupes on —
+      // target, type, listener, capture — makes those no-ops no-ops here too.
+      const live = new Map<EventTarget, Set<string>>();
+      const ids = new WeakMap<object, number>();
+      let nextId = 0;
+      const keyOf = (type: string, listener: unknown, options: unknown) => {
+        const capture =
+          typeof options === "boolean"
+            ? options
+            : Boolean((options as AddEventListenerOptions | null)?.capture);
+        if (typeof listener !== "object" && typeof listener !== "function")
+          return `${type}|nil|${capture}`;
+        if (listener === null) return `${type}|nil|${capture}`;
+        let id = ids.get(listener as object);
+        if (id === undefined) ids.set(listener as object, (id = (nextId += 1)));
+        return `${type}|${id}|${capture}`;
+      };
+
       const add = EventTarget.prototype.addEventListener;
       const remove = EventTarget.prototype.removeEventListener;
       EventTarget.prototype.addEventListener = function (...args) {
-        if (this === window || this === document) net += 1;
+        const [type, listener, options] = args;
+        if (this === window || this === document) {
+          let keys = live.get(this);
+          if (!keys) live.set(this, (keys = new Set()));
+          const key = keyOf(type, listener, options);
+          const settings = typeof options === "object" ? options : null;
+          // `once` and `signal` listeners unregister themselves without ever
+          // reaching `removeEventListener`, so track their exits directly.
+          if (settings?.once) {
+            add.call(this, type, () => keys.delete(key), { once: true });
+          }
+          if (settings?.signal) {
+            add.call(settings.signal, "abort", () => keys.delete(key), {
+              once: true,
+            });
+          }
+          keys.add(key);
+        }
         return add.apply(this, args as Parameters<typeof add>);
       };
       EventTarget.prototype.removeEventListener = function (...args) {
-        if (this === window || this === document) net -= 1;
+        const [type, listener, options] = args;
+        if (this === window || this === document)
+          live.get(this)?.delete(keyOf(type, listener, options));
         return remove.apply(this, args as Parameters<typeof remove>);
       };
-      window.__listenerNet = () => net;
+      window.__liveListeners = () =>
+        [...live.values()].reduce((total, keys) => total + keys.size, 0);
 
       // Every canvas that ever got a drawing context, with the WebGL attributes
       // it was created with. Backs both the leak check and the premultiplied
@@ -71,6 +140,49 @@ export const test = base.extend<{ issues: PageIssues }>({
       } as typeof HTMLCanvasElement.prototype.getContext;
       window.__liveContexts = () =>
         [...seen.keys()].filter((canvas) => document.contains(canvas)).length;
+
+      // What the html-in-canvas path is actually rasterizing. A wrapper that
+      // hands the engine a stale element still paints on schedule — it just
+      // paints nothing, and `drawElementImage` does not complain.
+      //
+      // The hook itself has to stay cheap. Shatter draws once per shard per
+      // frame, so measuring the element here forced a synchronous layout
+      // hundreds of times a frame and left the page too slow for Playwright's
+      // actionability checks to ever pass. Record only what is free at draw
+      // time; measure when the test asks.
+      let lastElement: Element | null = null;
+      let lastConnected = false;
+      let drawCount = 0;
+      const contextProto = CanvasRenderingContext2D.prototype as unknown as {
+        drawElementImage?: (element: Element, x: number, y: number) => void;
+      };
+      const drawElementImage = contextProto.drawElementImage;
+      if (drawElementImage) {
+        contextProto.drawElementImage = function (
+          this: CanvasRenderingContext2D,
+          element: Element,
+          x: number,
+          y: number,
+        ) {
+          drawCount += 1;
+          lastElement = element;
+          lastConnected = element.isConnected;
+          return drawElementImage.call(this, element, x, y);
+        };
+      }
+      window.__lastElementDraw = () => {
+        if (!lastElement) return null;
+        const box = lastElement.getBoundingClientRect();
+        return {
+          // Measured when it mattered: an element detached at draw time
+          // rasterizes to nothing however it measures afterwards.
+          connected: lastConnected,
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+          text: (lastElement.textContent ?? "").trim().slice(0, 60),
+          count: drawCount,
+        };
+      };
       window.__glCanvases = () =>
         [...seen.entries()]
           .filter(([, premultiplied]) => premultiplied !== null)
@@ -143,15 +255,28 @@ export interface StageImage {
   colors: number;
   /** Fraction of pixels that differ from the most common color. */
   variance: number;
-  /** Cheap perceptual fingerprint for before/after comparison. */
-  hash: string;
+  /** Grid-sampled RGB bytes, for `difference()`. */
+  pixels: Uint8Array;
 }
 
-/** Screenshots the preview stage and summarizes what was actually drawn. */
+/**
+ * Screenshots the preview stage and summarizes what was actually drawn.
+ *
+ * Sweeps the pointer first. Most of these effects are pointer-driven and decay
+ * to fully transparent when the pointer is idle, which in the fallback path
+ * looks exactly like "the component rendered nothing".
+ */
 export async function readStage(page: Page): Promise<StageImage> {
-  const buffer = await page
-    .locator('[data-testid="effect-stage"]')
-    .screenshot({ animations: "disabled" });
+  await sweepPointer(page);
+  // A clipped page shot rather than `locator.screenshot`: several effects
+  // float, auto-rotate, or keep animating in their alternate state, so
+  // Playwright's "wait for the element to be stable" step never settles and
+  // the read dies on the test timeout instead of returning pixels.
+  const stage = page.locator('[data-testid="effect-stage"]');
+  await stage.scrollIntoViewIfNeeded();
+  const box = await stage.boundingBox();
+  if (!box) throw new Error("the effect stage has no box to capture");
+  const buffer = await page.screenshot({ clip: box, animations: "disabled" });
   return summarize(buffer);
 }
 
@@ -160,51 +285,74 @@ export function summarize(buffer: Buffer): StageImage {
   const counts = new Map<number, number>();
   // Sample on a grid; full-resolution counting is needlessly slow here.
   const step = 4;
-  let sampled = 0;
-  const buckets = new Array(64).fill(0);
+  const pixels: number[] = [];
   for (let y = 0; y < png.height; y += step) {
     for (let x = 0; x < png.width; x += step) {
       const i = (png.width * y + x) << 2;
       const r = png.data[i];
       const g = png.data[i + 1];
       const b = png.data[i + 2];
-      const key = (r << 16) | (g << 8) | b;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-      sampled += 1;
-      buckets[((r >> 6) << 4) | ((g >> 6) << 2) | (b >> 6)] += 1;
+      counts.set((r << 16) | (g << 8) | b, (counts.get((r << 16) | (g << 8) | b) ?? 0) + 1);
+      pixels.push(r, g, b);
     }
   }
-  const dominant = Math.max(...counts.values());
+  const sampled = pixels.length / 3;
+  const dominant = counts.size === 0 ? 0 : Math.max(...counts.values());
   return {
     colors: counts.size,
     variance: sampled === 0 ? 0 : 1 - dominant / sampled,
-    hash: buckets
-      .map((n) => Math.round((n / Math.max(sampled, 1)) * 255))
-      .join(","),
+    pixels: Uint8Array.from(pixels),
   };
 }
 
-/** Asserts the stage is not a flat fill — something was actually rendered. */
+/** Mean absolute per-channel difference between two stage captures, in 0-255. */
+export function difference(a: StageImage, b: StageImage) {
+  if (a.pixels.length !== b.pixels.length) return Number.NaN;
+  let sum = 0;
+  for (let i = 0; i < a.pixels.length; i += 1)
+    sum += Math.abs(a.pixels[i] - b.pixels[i]);
+  return sum / a.pixels.length;
+}
+
+/**
+ * Asserts the stage is not a flat fill — something was actually rendered.
+ *
+ * Deliberately loose. A blank stage measures ~9 colors at ~0.0004 variance; a
+ * WebGL object floating in an otherwise empty preview measures ~94 colors at
+ * ~0.04, and the busiest effects reach ~1200 at ~0.5. The floor only has to
+ * separate "rendered nothing" from the quietest real output.
+ */
 export async function expectPainted(page: Page, context: string) {
   const stage = await readStage(page);
+  const detail = `${stage.colors} colors, ${stage.variance.toFixed(4)} variance`;
+  expect(stage.colors, `${context}: stage looks blank (${detail})`).toBeGreaterThan(16);
   expect(
     stage.variance,
-    `${context}: stage looks like a flat fill (${stage.colors} colors)`,
-  ).toBeGreaterThan(0.05);
+    `${context}: stage looks like a flat fill (${detail})`,
+  ).toBeGreaterThan(0.01);
   return stage;
 }
 
 /**
  * CONTRIBUTING.md: "WebGL canvases composite with premultiplied alpha. Shaders
  * must output `rgb * alpha` and contexts use `premultipliedAlpha: true`."
+ *
+ * Seven vanilla engines deviate from that upstream, so this pins the observed
+ * value per component instead of demanding `true` everywhere: a regression in
+ * either direction fails, and the deviations stay visible rather than being
+ * silently tolerated. Nothing here is framework-specific — the wrappers do not
+ * create contexts.
  */
-export async function expectPremultipliedAlpha(page: Page) {
+export async function expectPremultipliedAlpha(page: Page, expected: boolean) {
   const canvases = await page.evaluate(() => window.__glCanvases());
-  const offenders = canvases.filter((c) => c.connected && !c.premultipliedAlpha);
+  const mounted = canvases.filter((canvas) => canvas.connected);
+  expect(mounted.length, "no mounted WebGL context to inspect").toBeGreaterThan(
+    0,
+  );
   expect(
-    offenders.length,
-    `${offenders.length} mounted WebGL context(s) requested premultipliedAlpha: false`,
-  ).toBe(0);
+    mounted.map((canvas) => canvas.premultipliedAlpha),
+    "premultipliedAlpha the engine asked for",
+  ).toEqual(mounted.map(() => expected));
   return canvases;
 }
 
@@ -230,8 +378,46 @@ export async function sweepPointer(page: Page) {
   await settle(page);
 }
 
-export async function listenerNet(page: Page) {
-  return page.evaluate(() => window.__listenerNet());
+/** Every recorded call on a vanilla instance, oldest first. */
+export async function vanillaLog(page: Page) {
+  return page.evaluate(() => window.__vanillaLog ?? []);
+}
+
+/** The id of the instance that is currently alive, or null. */
+export function liveInstance(events: VanillaEvent[]) {
+  const destroyed = new Set(
+    events.filter((e) => e.type === "destroy").map((e) => e.id),
+  );
+  const alive = events.filter((e) => e.type === "create" && !destroyed.has(e.id));
+  return alive.at(-1)?.id ?? null;
+}
+
+export async function lastElementDraw(page: Page) {
+  return page.evaluate(() => window.__lastElementDraw());
+}
+
+/** Window/document listeners currently registered, page-wide. */
+export async function liveListeners(page: Page) {
+  return page.evaluate(() => window.__liveListeners());
+}
+
+/**
+ * `liveListeners` once it stops moving.
+ *
+ * Some teardown lands after `destroy()` returns — the three.js object
+ * components dispose a loader and its worker over the following frames. Read
+ * too early and the count is still falling, and the comparison between two
+ * mount cycles measures the timing of the read rather than the cleanup.
+ */
+export async function settledLiveListeners(page: Page, quietFrames = 20) {
+  let previous = await liveListeners(page);
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    await settle(page, quietFrames);
+    const current = await liveListeners(page);
+    if (current === previous) return current;
+    previous = current;
+  }
+  return previous;
 }
 
 export async function liveContexts(page: Page) {

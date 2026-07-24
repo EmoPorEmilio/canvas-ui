@@ -69,7 +69,9 @@ export default defineConfig({
   outputDir: "./test-results",
   fullyParallel: false,
   workers: 2,
-  timeout: 60_000,
+  // One test drives a component through ten steps, several of which wait on a
+  // WebGL scene settling under a software rasterizer.
+  timeout: 120_000,
   expect: { timeout: 10_000 },
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
@@ -88,6 +90,11 @@ export default defineConfig({
     ...browserProjects.map((project) => ({
       ...project,
       testIgnore: CHECKLIST,
+      // The checklist runs a full Next build, which saturates every core. The
+      // browsers here render through a software rasterizer, so competing for
+      // CPU makes them miss frames and a component reads as blank. Waiting for
+      // the checklist keeps the two off each other.
+      dependencies: ["checklist"],
     })),
   ],
   webServer: {

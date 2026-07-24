@@ -63,6 +63,7 @@ interface FixtureContentProps {
 
 const MODEL_SRC = "/assets/models/bolt.glb";
 const MARK_SRC = "/assets/bolt-mark.svg";
+const BACKDROP_SRC = "/assets/fallback-hero-poster.jpg";
 
 function FixtureContent(props: FixtureContentProps) {
   return (
@@ -250,6 +251,11 @@ export const DEMOS: DemoDefinition[] = [
       <GlassObject
         class="effect-root"
         src={MARK_SRC}
+        // Glass refracts what is behind it. With no background the component
+        // renders a transparent object over nothing — genuinely blank, and
+        // indistinguishable from a broken mount.
+        background="#0a0a0a"
+        backgroundImage={BACKDROP_SRC}
         roughness={c.gain() * 0.75}
         autoRotate
       />

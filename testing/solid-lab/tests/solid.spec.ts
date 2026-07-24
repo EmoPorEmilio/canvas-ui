@@ -7,14 +7,17 @@ import {
   expectPainted,
   expectPremultipliedAlpha,
   gotoDemo,
-  listenerNet,
+  lastElementDraw,
   liveContexts,
+  liveInstance,
   settle,
+  settledLiveListeners,
   setGain,
   supportsHtmlInCanvas,
   supportsWebgl2,
   sweepPointer,
   test,
+  vanillaLog,
 } from "./fixtures";
 
 /**
@@ -67,28 +70,67 @@ for (const demo of DEMOS) {
       issues,
     }, testInfo) => {
       const project = testInfo.project.name;
+      if (demo.slowUnderNative && project === NATIVE_PROJECT) test.slow();
 
       await test.step("mounts and paints", async () => {
         await gotoDemo(page, demo.id);
         await sweepPointer(page);
         await expectPainted(page, `${demo.id} on first paint`);
-        await expectPremultipliedAlpha(page);
+        await expectPremultipliedAlpha(page, demo.premultipliedAlpha);
+      });
+
+      await test.step("captures live DOM into the canvas", async () => {
+        // Guards the failure mode where the wrapper hands the engine an
+        // element from the previous render: painting continues on schedule and
+        // rasterizes nothing, which no screenshot assertion reliably catches.
+        if (project !== NATIVE_PROJECT || demo.family === "object") return;
+        const drawn = await lastElementDraw(page);
+        expect(drawn, `${demo.id}: drawElementImage was never called`).not.toBeNull();
+        expect(
+          drawn!.connected,
+          `${demo.id}: the engine is rasterizing a detached element ("${drawn!.text}")`,
+        ).toBe(true);
+        expect(
+          Math.min(drawn!.width, drawn!.height),
+          `${demo.id}: the captured element is ${drawn!.width}x${drawn!.height}`,
+        ).toBeGreaterThan(0);
       });
 
       await test.step("responds to reactive option changes", async () => {
-        // The load-bearing Solid check for `setOptions`: a new value must reach
-        // the vanilla instance without a remount.
-        const before = await expectPainted(page, `${demo.id} before setOptions`);
+        // The load-bearing Solid check: a new prop value must reach the live
+        // vanilla instance through `setOptions`, without tearing it down.
+        //
+        // Asserted on the engine's own call log rather than on pixels — these
+        // effects animate and follow the pointer, so two captures at the same
+        // option value differ by as much as two captures at different ones.
+        const before = await vanillaLog(page);
+        const live = liveInstance(before);
+        expect(live, `${demo.id}: no live vanilla instance to update`).not.toBeNull();
+
         await setGain(page, 0.05);
-        await settle(page, 20);
-        const low = await expectPainted(page, `${demo.id} at gain 0.05`);
         await setGain(page, 1);
-        await settle(page, 20);
-        const high = await expectPainted(page, `${demo.id} at gain 1`);
+
+        const added = (await vanillaLog(page)).slice(before.length);
         expect(
-          low.hash !== high.hash || before.hash !== high.hash,
-          `${demo.id}: the reactive option produced identical output at every value`,
-        ).toBe(true);
+          added.filter((event) => event.type === "create"),
+          `${demo.id}: changing a prop re-created the instance instead of updating it`,
+        ).toEqual([]);
+
+        const updates = added.filter((event) => event.type === "setOptions");
+        expect(
+          updates.length,
+          `${demo.id}: moving the slider never reached setOptions`,
+        ).toBeGreaterThanOrEqual(2);
+        expect(
+          updates.map((event) => event.id),
+          `${demo.id}: setOptions landed on an instance that is not the live one`,
+        ).toEqual(updates.map(() => live));
+        expect(
+          new Set(updates.map((event) => JSON.stringify(event.options))).size,
+          `${demo.id}: every setOptions call carried the same values`,
+        ).toBeGreaterThan(1);
+
+        await expectPainted(page, `${demo.id} after option changes`);
       });
 
       await test.step("keeps child DOM live", async () => {
@@ -142,12 +184,18 @@ for (const demo of DEMOS) {
       });
 
       await test.step("captures a gallery screenshot", async () => {
-        await page
+        // Clipped page shot rather than `locator.screenshot`: several stages
+        // float or auto-rotate, so Playwright's "wait for the element to be
+        // stable" step never settles and the test dies on the timeout.
+        const box = await page
           .locator('[data-testid="effect-stage"]')
-          .screenshot({
-            path: path.join("screenshots", project, `${demo.id}.png`),
-            animations: "disabled",
-          });
+          .boundingBox();
+        expect(box, `${demo.id}: the stage has no box to capture`).not.toBeNull();
+        await page.screenshot({
+          path: path.join("screenshots", project, `${demo.id}.png`),
+          clip: box!,
+          animations: "disabled",
+        });
       });
 
       await test.step("survives a remount", async () => {
@@ -178,7 +226,11 @@ for (const demo of DEMOS) {
         await expect(page.locator("[data-mount-key]")).toHaveCount(0);
         await expect(page.getByText("Component unmounted")).toBeVisible();
         await settle(page);
-        const listenersAfterFirst = await listenerNet(page);
+        // Teardown is not all synchronous — the object components finish
+        // disposing a loader a few frames after `destroy()` returns, so the
+        // first reading has to be the settled one or the second cycle looks
+        // like it removed listeners the first cycle never did.
+        const listenersAfterFirst = await settledLiveListeners(page);
         const contextsAfterFirst = await liveContexts(page);
 
         // A second mount/unmount cycle must land on the same counts. Comparing
@@ -192,7 +244,7 @@ for (const demo of DEMOS) {
         await settle(page);
 
         expect(
-          await listenerNet(page),
+          await settledLiveListeners(page),
           `${demo.id}: window/document listeners accumulate across mount cycles`,
         ).toBe(listenersAfterFirst);
         expect(

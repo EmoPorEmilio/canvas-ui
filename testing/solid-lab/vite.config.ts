@@ -6,9 +6,10 @@ import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 
 import { labRoot, repo } from "./repo";
+import { instrumentVanillaEngines } from "./vanilla-instrumentation";
 
 export default defineConfig({
-  plugins: [tailwindcss(), solid()],
+  plugins: [instrumentVanillaEngines(), tailwindcss(), solid()],
   publicDir: pickPublicDir(),
   resolve: {
     alias: {
@@ -23,6 +24,21 @@ export default defineConfig({
       // Component sources live outside this project root.
       allow: [labRoot, repo],
     },
+  },
+  optimizeDeps: {
+    // three's `addons/*` specifiers resolve through package exports, which the
+    // dependency scanner does not follow. Left to discovery, the first demo to
+    // pull one gets it optimized mid-session and Vite answers with a full page
+    // reload — which lands between `page.goto` and the first `page.evaluate`
+    // and fails the test with "execution context was destroyed". Naming them
+    // here pre-bundles them at server start instead.
+    include: [
+      "three/addons/controls/OrbitControls.js",
+      "three/addons/loaders/DRACOLoader.js",
+      "three/addons/loaders/GLTFLoader.js",
+      "three/addons/loaders/SVGLoader.js",
+      "three/addons/utils/BufferGeometryUtils.js",
+    ],
   },
   build: {
     target: "esnext",

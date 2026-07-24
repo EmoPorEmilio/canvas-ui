@@ -7,6 +7,9 @@ checklist.
 It imports the components straight out of a canvas-ui checkout rather than
 copying them, so it always tests the real files.
 
+What it has turned up so far — a wrapper bug, the shadcn install path, and the
+limits of this host — is written up in [FINDINGS.md](./FINDINGS.md).
+
 ## Run it
 
 ```sh
@@ -39,8 +42,14 @@ CANVAS_UI_REPO=/path/to/canvas-ui npm test
 | `webkit` | Safari, which CONTRIBUTING.md calls out as strictest about alpha compositing |
 | `firefox` | Second fallback engine |
 
+The browser projects depend on `checklist`, so the repo build finishes before
+any of them start — a Next build saturates every core, and browsers rendering
+through a software rasterizer drop frames and read as blank when they have to
+compete for CPU.
+
 Run one with `npm test -- --project=chromium-native`, or all four browsers
-without the slow repo build via `npm run test:browsers`.
+without the slow repo build via `npm run test:browsers` (it passes `--no-deps`,
+which is what skips the checklist).
 
 ### Headless quirks worth knowing
 
@@ -65,18 +74,23 @@ One test per component, as named steps:
 
 1. **mounts and paints** — the stage is not a flat fill after a pointer sweep,
    and every mounted WebGL context asked for `premultipliedAlpha: true`.
-2. **responds to reactive option changes** — moving the slider reaches the
+2. **captures live DOM into the canvas** — on the native project, the element
+   handed to `drawElementImage` is the one currently in the document and has a
+   non-zero box. This is the step that caught the wrapper bug in
+   [FINDINGS.md](./FINDINGS.md): a stale element keeps painting on schedule
+   while rasterizing nothing, so no screenshot assertion catches it.
+3. **responds to reactive option changes** — moving the slider reaches the
    vanilla instance through `setOptions` and visibly changes the output without
    a remount.
-3. **keeps child DOM live** — mutating a child updates the rendered content,
+4. **keeps child DOM live** — mutating a child updates the rendered content,
    which is what proves the wrapper captured children correctly.
-4. **reflects alternate state** — a second reactive prop, toggled.
-5. **tracks the stage through a resize** — the backing store follows the CSS box
+5. **reflects alternate state** — a second reactive prop, toggled.
+6. **tracks the stage through a resize** — the backing store follows the CSS box
    times DPR.
-6. **captures a gallery screenshot** — `screenshots/<project>/<id>.png`, for the
+7. **captures a gallery screenshot** — `screenshots/<project>/<id>.png`, for the
    visual pass CONTRIBUTING.md asks a human to do.
-7. **survives a remount**.
-8. **releases everything on unmount** — two mount/unmount cycles must land on
+8. **survives a remount**.
+9. **releases everything on unmount** — two mount/unmount cycles must land on
    the same window listener and live-context counts, so `destroy()` is verified
    without needing an absolute baseline.
 

@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "playwright test",
-    "test:browsers": "playwright test --project=chromium-fallback --project=chromium-native --project=webkit --project=firefox",
+    "test:browsers": "playwright test --no-deps --project=chromium-fallback --project=chromium-native --project=webkit --project=firefox",
     "test:checklist": "playwright test --project=checklist",
     "test:ui": "playwright test --ui",
     "probe": "node probe-browsers.mjs",
