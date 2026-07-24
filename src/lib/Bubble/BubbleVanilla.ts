@@ -435,11 +435,19 @@ export function createBubble(
     const sx = Math.max(0, Math.floor(minX - pad));
     const sy = Math.max(0, Math.floor(minY - pad));
     gl!.enable(gl!.SCISSOR_TEST);
+    // See GlassVanilla: an origin past the far edge makes these extents
+    // negative, which WebGL rejects outright.
     gl!.scissor(
       sx,
       sy,
-      Math.min(output.width - sx, Math.ceil(maxX - minX + pad * 2)),
-      Math.min(output.height - sy, Math.ceil(maxY - minY + pad * 2)),
+      Math.max(
+        0,
+        Math.min(output.width - sx, Math.ceil(maxX - minX + pad * 2)),
+      ),
+      Math.max(
+        0,
+        Math.min(output.height - sy, Math.ceil(maxY - minY + pad * 2)),
+      ),
     );
 
     gl!.useProgram(program);

@@ -479,11 +479,19 @@ export function createMagnify(
       const sx = Math.max(0, Math.floor(cx - R * dpr - margin));
       const sy = Math.max(0, Math.floor(cy - R * dpr - margin));
       gl!.enable(gl!.SCISSOR_TEST);
+      // See GlassVanilla: an origin past the far edge makes these extents
+      // negative, which WebGL rejects outright.
       gl!.scissor(
         sx,
         sy,
-        Math.min(output.width - sx, Math.ceil((R * dpr + margin) * 2)),
-        Math.min(output.height - sy, Math.ceil((R * dpr + margin) * 2)),
+        Math.max(
+          0,
+          Math.min(output.width - sx, Math.ceil((R * dpr + margin) * 2)),
+        ),
+        Math.max(
+          0,
+          Math.min(output.height - sy, Math.ceil((R * dpr + margin) * 2)),
+        ),
       );
     }
 

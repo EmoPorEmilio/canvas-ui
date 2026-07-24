@@ -437,11 +437,20 @@ export function createGlass(
     const sx = Math.max(0, Math.floor(cx - halfW * dpr - margin));
     const sy = Math.max(0, Math.floor(cy - halfH * dpr - margin));
     gl!.enable(gl!.SCISSOR_TEST);
+    // `sx`/`sy` are clamped at the low end but can still land past the far edge
+    // when the pointer position predates a shrink, which makes these extents
+    // negative. Clamp them: an origin off the canvas has nothing left to draw.
     gl!.scissor(
       sx,
       sy,
-      Math.min(output.width - sx, Math.ceil(halfW * dpr * 2 + margin * 2)),
-      Math.min(output.height - sy, Math.ceil(halfH * dpr * 2 + margin * 2)),
+      Math.max(
+        0,
+        Math.min(output.width - sx, Math.ceil(halfW * dpr * 2 + margin * 2)),
+      ),
+      Math.max(
+        0,
+        Math.min(output.height - sy, Math.ceil(halfH * dpr * 2 + margin * 2)),
+      ),
     );
 
     gl!.useProgram(program);
