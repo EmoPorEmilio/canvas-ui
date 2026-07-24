@@ -50,10 +50,16 @@ export function Peel(props: PeelProps) {
   const native = () => supported() && !failed();
 
   let sourceEl!: HTMLCanvasElement;
-  let contentEl!: HTMLDivElement;
   let outputEl!: HTMLCanvasElement;
   let underEl: HTMLDivElement | undefined;
   let instance: PeelInstance | null = null;
+  // A signal rather than a `let`, because this element is destroyed and rebuilt
+  // when `native()` flips between the in-canvas and fallback branches. This
+  // effect is created before the JSX, so on a flip it runs *first* and a plain
+  // `let` would still hold the detached div from the previous branch — the
+  // engine would then rasterize a 0x0 orphan and paint nothing. Tracking the
+  // ref makes the effect re-run when the new element actually lands.
+  const [contentEl, setContentEl] = createSignal<HTMLDivElement>();
 
   onMount(() => {
     setSupported(supportsHtmlInCanvas());
@@ -61,11 +67,17 @@ export function Peel(props: PeelProps) {
   });
 
   createEffect(() => {
-    if (!mounted()) return;
+    const contentRoot = contentEl();
+    if (!mounted() || !contentRoot) return;
     const useNative = native();
     const initialOptions = untrack(() => ({ ...options }));
     const next = createPeel(
-      { source: sourceEl, content: contentEl, output: outputEl, under: underEl },
+      {
+        source: sourceEl,
+        content: contentRoot,
+        output: outputEl,
+        under: underEl,
+      },
       initialOptions,
     );
     instance = next;
@@ -81,10 +93,7 @@ export function Peel(props: PeelProps) {
   });
 
   return (
-    <div
-      class={local.class}
-      style={{ position: "relative", ...local.style }}
-    >
+    <div class={local.class} style={{ position: "relative", ...local.style }}>
       {native() ? (
         <div
           ref={underEl}
@@ -115,7 +124,7 @@ export function Peel(props: PeelProps) {
       >
         {native() ? (
           <div
-            ref={contentEl}
+            ref={setContentEl}
             style={{
               position: "relative",
               width: "100%",
@@ -130,7 +139,7 @@ export function Peel(props: PeelProps) {
       </canvas>
       {!native() ? (
         <div
-          ref={contentEl}
+          ref={setContentEl}
           style={{
             position: "relative",
             width: "100%",

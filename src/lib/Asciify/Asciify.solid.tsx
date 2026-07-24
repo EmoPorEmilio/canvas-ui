@@ -42,9 +42,15 @@ export function Asciify(props: AsciifyProps) {
   const native = () => supported() && !failed();
 
   let sourceEl!: HTMLCanvasElement;
-  let contentEl!: HTMLDivElement;
   let outputEl!: HTMLCanvasElement;
   let instance: AsciifyInstance | null = null;
+  // A signal rather than a `let`, because this element is destroyed and rebuilt
+  // when `native()` flips between the in-canvas and fallback branches. This
+  // effect is created before the JSX, so on a flip it runs *first* and a plain
+  // `let` would still hold the detached div from the previous branch — the
+  // engine would then rasterize a 0x0 orphan and paint nothing. Tracking the
+  // ref makes the effect re-run when the new element actually lands.
+  const [contentEl, setContentEl] = createSignal<HTMLDivElement>();
 
   onMount(() => {
     setSupported(supportsHtmlInCanvas());
@@ -52,11 +58,12 @@ export function Asciify(props: AsciifyProps) {
   });
 
   createEffect(() => {
-    if (!mounted()) return;
+    const contentRoot = contentEl();
+    if (!mounted() || !contentRoot) return;
     const useNative = native();
     const initialOptions = untrack(() => ({ ...options }));
     const next = createAsciify(
-      { source: sourceEl, content: contentEl, output: outputEl },
+      { source: sourceEl, content: contentRoot, output: outputEl },
       initialOptions,
     );
     instance = next;
@@ -72,10 +79,7 @@ export function Asciify(props: AsciifyProps) {
   });
 
   return (
-    <div
-      class={local.class}
-      style={{ position: "relative", ...local.style }}
-    >
+    <div class={local.class} style={{ position: "relative", ...local.style }}>
       <canvas
         ref={sourceEl}
         attr:layoutsubtree="true"
@@ -92,7 +96,7 @@ export function Asciify(props: AsciifyProps) {
       >
         {native() ? (
           <div
-            ref={contentEl}
+            ref={setContentEl}
             style={{
               position: "relative",
               width: "100%",
@@ -106,7 +110,7 @@ export function Asciify(props: AsciifyProps) {
       </canvas>
       {!native() ? (
         <div
-          ref={contentEl}
+          ref={setContentEl}
           style={{
             position: "relative",
             width: "100%",

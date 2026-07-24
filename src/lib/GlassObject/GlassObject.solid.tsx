@@ -38,10 +38,7 @@ export function GlassObject(props: GlassObjectProps) {
   });
 
   return (
-    <div
-      class={local.class}
-      style={{ position: "relative", ...local.style }}
-    >
+    <div class={local.class} style={{ position: "relative", ...local.style }}>
       <canvas
         ref={canvasEl}
         style={{

@@ -38,10 +38,7 @@ export function DitheredObject(props: DitheredObjectProps) {
   });
 
   return (
-    <div
-      class={local.class}
-      style={{ position: "relative", ...local.style }}
-    >
+    <div class={local.class} style={{ position: "relative", ...local.style }}>
       <canvas
         ref={canvasEl}
         style={{
