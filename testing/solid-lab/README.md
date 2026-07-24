@@ -96,3 +96,13 @@ One test per component, as named steps:
 
 Console errors and uncaught exceptions fail the test, minus a small allowlist
 for the software-rasterizer warnings headless browsers emit.
+
+## One-off tools
+
+`tools/keys-select.mjs` walks the docs site's select with the keyboard —
+Tab, Enter, arrows, typeahead, Escape, preference sync, reload. It points at
+the docs dev server rather than this lab:
+
+```sh
+node tools/keys-select.mjs http://127.0.0.1:4321
+```

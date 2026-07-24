@@ -120,7 +120,35 @@ liquid-react           type=registry:component  deps=[]                     devD
   discrepancy stays visible without failing. Pre-existing and shared by all
   frameworks — it lives in `*Vanilla.ts`, and no wrapper creates a context.
 
-## 4. Environment limits, not defects
+## 4. The docs select (separate commit)
+
+Not Solid work, but it rides on the same branch, so: the framework and
+package-manager pickers were a tablist on desktop plus a raw `<select>` on
+mobile. They are now one Base UI select at every breakpoint, styled to match
+CopyMenu's popup.
+
+Keyboard walk-through on `/docs/components/liquid`, all passing:
+
+```
+tabs to reach the framework trigger: 36     (no keyboard trap on the way)
+Enter opens: true      aria-expanded: true
+items: ["React","Solid","Vue","Svelte","Vanilla"]
+highlighted on open: "React"                (the current value, not the first)
+after ArrowDown: "Solid"
+after typing "sv": "Svelte"                 (typeahead)
+Escape closes: true    focus returns to trigger: true    value unchanged: "React"
+after selecting via keyboard: "Solid"
+all framework triggers: ["Solid","Solid"]   (usePreference still syncs them)
+after reload: "Solid"                       (still persisted)
+issues: none
+```
+
+Focus returns to the trigger only after the 150ms close transition finishes —
+assert on it too early and it reads as lost. Screenshots at 390/768/1280 in
+both themes are in the scratch dir; the popup flips above the trigger near the
+viewport bottom, which is Base UI's collision handling and looks right.
+
+## 5. Environment limits, not defects
 
 - **Shatter is slow on the native path.** It re-rasterizes children every frame;
   on the software rasterizer (no GPU in headless Linux or in this WSL2 host) one
